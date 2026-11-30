@@ -1,12 +1,13 @@
 <!--
   ~ Copyright 2026 Proify, Tomakino
+  ~ Modified in the chenyl0426/LyricProvider fork for YouTube Music bilingual lyrics.
   ~ Licensed under the Apache License, Version 2.0
   ~ http://www.apache.org/licenses/LICENSE-2.0
   -->
 
 <resources>
-    <string name="app_name">云歌词支持</string>
+    <string name="app_name">云歌词支持 · 双语版</string>
 
-    <string name="xposed_description">为词幕提供云歌词，勾选对应作用域即可。可能不完美。建议关掉其他对应提供者，可能冲突。</string>
-    <string name="lyricon_module_description">提供云歌词。可能不完美。建议关掉其他对应提供者，可能冲突。</string>
+    <string name="xposed_description">为词幕提供同步原文和中文译文。请在 LSPosed 中勾选 YouTube Music。</string>
+    <string name="lyricon_module_description">搜索 YouTube Music 当前歌曲的同步歌词，原文作为主行，可用的中文译文作为副行。</string>
 </resources>

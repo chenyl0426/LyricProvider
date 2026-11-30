@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Proify, Tomakino
+ * Modified in the chenyl0426/LyricProvider fork for YouTube Music bilingual lyrics.
  * Licensed under the Apache License, Version 2.0
  * http://www.apache.org/licenses/LICENSE-2.0
  */
@@ -8,15 +9,19 @@ package io.github.proify.cloudlyric.provider.lrclib
 
 import io.github.proify.cloudlyric.LyricsProvider
 import io.github.proify.cloudlyric.LyricsResult
+import io.github.proify.cloudlyric.YouTubeMusicTrack
 import io.github.proify.cloudlyric.toRichLines
 import io.github.proify.lrckit.LrcParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import kotlin.math.roundToLong
 
 /**
  * [LrcLibProvider] 是基于 LRCLIB API 实现的歌词提供者。
@@ -55,28 +60,51 @@ class LrcLibProvider : LyricsProvider {
 
         if (queryParams["q"] == null && queryParams["track_name"] == null) return@withContext emptyList()
 
-        val fullUrl = "$BASE_URL/search?${encodeParams(queryParams)}"
-        val responseBody = sendRawRequest(fullUrl) ?: return@withContext emptyList()
+        searchTracks(queryParams).sortedByDescending { calculateIntegrityScore(it) }
+            .take(limit)
+            .map { it.toLyricsResult() }
+    }
 
-        return@withContext try {
-            val response = json.decodeFromString<List<LrcLibResponse>>(responseBody)
-            response
-                .sortedByDescending { calculateIntegrityScore(it) }
-                .take(limit)
-                .map {
-                    LyricsResult(
-                        trackName = it.trackName,
-                        artistName = it.artistName,
-                        albumName = it.albumName,
-                        rich = LrcParser.parse(it.syncedLyrics ?: "").lines.toRichLines(),
-                        instrumental = it.instrumental,
-                    )
-                }
+    internal suspend fun searchForYouTubeMusic(track: YouTubeMusicTrack): List<LyricsResult> {
+        val params = buildMap {
+            put("track_name", track.searchTitle)
+            track.artist?.takeIf { it.isNotBlank() }?.let { put("artist_name", it) }
+        }
+        fun matches(searchParams: Map<String, String>) = searchTracks(searchParams).filter {
+            it.hasSyncedLyrics() && !it.instrumental &&
+                track.matchScore(it.trackName, it.artistName, it.albumName, it.durationMs) != null
+        }
+        val broad = matches(params)
+        if (broad.isNotEmpty()) return broad.map { it.toLyricsResult(track.durationMs) }
+
+        // A broad search can fill the result limit with other releases of popular songs.
+        val album = track.album?.takeIf { it.isNotBlank() } ?: return emptyList()
+        currentCoroutineContext().ensureActive()
+        return matches(params + ("album_name" to album)).map { it.toLyricsResult(track.durationMs) }
+    }
+
+    private fun searchTracks(params: Map<String, String>): List<LrcLibResponse> {
+        val fullUrl = "$BASE_URL/search?${encodeParams(params)}"
+        val responseBody = sendRawRequest(fullUrl) ?: return emptyList()
+        return try {
+            json.decodeFromString<List<LrcLibResponse>>(responseBody)
         } catch (e: Exception) {
             e.printStackTrace()
             emptyList()
         }
     }
+
+    private fun LrcLibResponse.toLyricsResult(playbackDurationMs: Long = 0) = LyricsResult(
+        trackName = trackName,
+        artistName = artistName,
+        albumName = albumName,
+        rich = LrcParser.parse(syncedLyrics, playbackDurationMs).lines.toRichLines(),
+        instrumental = instrumental,
+        durationMs = durationMs,
+    )
+
+    private val LrcLibResponse.durationMs: Long?
+        get() = duration?.takeIf { it.isFinite() && it > 0 }?.let { (it * 1000).roundToLong() }
 
     private fun sendRawRequest(urlString: String): String? {
         var connection: HttpURLConnection? = null

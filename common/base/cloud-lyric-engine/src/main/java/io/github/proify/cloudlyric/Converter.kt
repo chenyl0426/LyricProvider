@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Proify, Tomakino
+ * Modified in the chenyl0426/LyricProvider fork for YouTube Music bilingual lyrics.
  * Licensed under the Apache License, Version 2.0
  * http://www.apache.org/licenses/LICENSE-2.0
  */
@@ -54,17 +55,10 @@ private fun List<LyricLine>.toTreeMap(): TreeMap<Long, String> {
  * 在 TreeMap 中寻找最接近 [targetTime] 且在 [threshold] 范围内的文本。
  */
 private fun TreeMap<Long, String>.findNearbyText(targetTime: Long, threshold: Long): String? {
-    // 查找时间戳小于等于 targetTime 的最大元素
-    val floor = this.floorEntry(targetTime)
-    if (floor != null && targetTime - floor.key <= threshold) {
-        return floor.value
-    }
-
-    // 查找时间戳大于等于 targetTime 的最小元素
-    val ceiling = this.ceilingEntry(targetTime)
-    if (ceiling != null && ceiling.key - targetTime <= threshold) {
-        return ceiling.value
-    }
-
-    return null
+    val floor = floorEntry(targetTime)
+    val ceiling = ceilingEntry(targetTime)
+    val before = floor?.let { targetTime - it.key } ?: Long.MAX_VALUE
+    val after = ceiling?.let { it.key - targetTime } ?: Long.MAX_VALUE
+    if (minOf(before, after) > threshold) return null
+    return if (before <= after) floor?.value else ceiling?.value
 }

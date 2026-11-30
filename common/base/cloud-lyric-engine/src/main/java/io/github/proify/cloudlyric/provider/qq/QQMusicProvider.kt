@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Proify, Tomakino
+ * Modified in the chenyl0426/LyricProvider fork for YouTube Music bilingual lyrics.
  * Licensed under the Apache License, Version 2.0
  * http://www.apache.org/licenses/LICENSE-2.0
  */
@@ -8,7 +9,11 @@ package io.github.proify.cloudlyric.provider.qq
 
 import io.github.proify.cloudlyric.LyricsProvider
 import io.github.proify.cloudlyric.LyricsResult
+import io.github.proify.cloudlyric.YouTubeMusicTrack
+import io.github.proify.cloudlyric.hasChineseTranslation
 import io.github.proify.qrckit.parser.QrcDownloader
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -32,33 +37,45 @@ class QQMusicProvider : LyricsProvider {
             .joinToString(" ")
         if (key.isBlank()) return emptyList()
 
-        val element =
-            MusicApiService.searchWithKeyword(key, resultNum = limit) ?: return emptyList()
+        return searchSongs(key, limit).take(limit).mapNotNull(::downloadLyrics)
+    }
 
-        val searchResponse = try {
-            jsonParser.decodeFromJsonElement<QQSearchResponse>(element)
+    internal suspend fun searchForYouTubeMusic(track: YouTubeMusicTrack): List<LyricsResult> {
+        val candidates = searchSongs(track.searchQuery, 10).mapNotNull { song ->
+            track.matchScore(song.name, song.artists, song.album?.name, song.durationMs)?.let { song to it }
+        }.sortedByDescending { it.second }.take(2)
+        val results = mutableListOf<LyricsResult>()
+        for ((song, _) in candidates) {
+            currentCoroutineContext().ensureActive()
+            val result = downloadLyrics(song) ?: continue
+            results.add(result)
+            if (result.hasChineseTranslation()) break
+        }
+        return results
+    }
+
+    private fun searchSongs(query: String, limit: Int): List<QQSongItem> {
+        val element = MusicApiService.searchWithKeyword(query, resultNum = limit) ?: return emptyList()
+        return try {
+            jsonParser.decodeFromJsonElement<QQSearchResponse>(element).list
         } catch (e: Exception) {
             e.printStackTrace()
-            return emptyList()
+            emptyList()
         }
-        val take = searchResponse.list.take(limit)
-        //  println("QQMusicProvider: ${take.size} ,source ${searchResponse.list.size}")
-        return take.mapNotNull { song ->
-            try {
-                val response = QrcDownloader.download(song.id.toString())
-                val richLyricLines = response.parsedLyric.richLyricLines
+    }
 
-                LyricsResult(
-                    trackName = song.name,
-                    albumName = song.album?.name.orEmpty(),
-                    artistName = song.singer.joinToString(", ") { it.name },
-                    rich = richLyricLines
-                )
-            } catch (e: Exception) {
-                e.printStackTrace()
-                null
-            }
-        }
+    private fun downloadLyrics(song: QQSongItem): LyricsResult? = try {
+        val response = QrcDownloader.download(song.id.toString())
+        LyricsResult(
+            trackName = song.name,
+            albumName = song.album?.name.orEmpty(),
+            artistName = song.artists,
+            rich = response.parsedLyric.richLyricLines,
+            durationMs = song.durationMs,
+        )
+    } catch (e: Exception) {
+        e.printStackTrace()
+        null
     }
 
     private val jsonParser = Json {
@@ -76,8 +93,12 @@ class QQMusicProvider : LyricsProvider {
         val id: Long,
         val name: String,
         val album: QQAlbum? = null,
-        val singer: List<QQSinger> = emptyList()
-    )
+        val singer: List<QQSinger> = emptyList(),
+        val interval: Long? = null,
+    ) {
+        val artists: String get() = singer.joinToString(", ") { it.name }
+        val durationMs: Long? get() = interval?.takeIf { it > 0 }?.times(1000)
+    }
 
     @Serializable
     private data class QQAlbum(val name: String)

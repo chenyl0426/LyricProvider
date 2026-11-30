@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Proify, Tomakino
+ * Modified in the chenyl0426/LyricProvider fork for YouTube Music bilingual lyrics.
  * Licensed under the Apache License, Version 2.0
  * http://www.apache.org/licenses/LICENSE-2.0
  */
@@ -17,6 +18,7 @@ import kotlinx.serialization.Serializable
  * @param albumName 专辑名
  * @param rich 富歌词
  * @param instrumental 是否纯音乐
+ * @param durationMs 歌词库中的音频时长，单位为毫秒
  */
 @Serializable
 data class LyricsResult(
@@ -25,4 +27,5 @@ data class LyricsResult(
     val albumName: String? = null,
     val rich: List<RichLyricLine> = emptyList(),
     val instrumental: Boolean = false,
+    val durationMs: Long? = null,
 )
