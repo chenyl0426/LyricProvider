@@ -15,8 +15,8 @@ android {
 
     defaultConfig {
         applicationId = "io.github.proify.lyricon.cloudprovider.youtubemusic"
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.1.0"
     }
 }
 

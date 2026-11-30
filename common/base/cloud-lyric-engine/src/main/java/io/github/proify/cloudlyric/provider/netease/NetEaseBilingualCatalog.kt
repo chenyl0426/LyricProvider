@@ -6,9 +6,9 @@
 
 package io.github.proify.cloudlyric.provider.netease
 
+import io.github.proify.cloudlyric.CloudLyricCandidate
+import io.github.proify.cloudlyric.CloudTrack
 import io.github.proify.cloudlyric.LyricsResult
-import io.github.proify.cloudlyric.YouTubeMusicTrack
-import io.github.proify.cloudlyric.hasChineseTranslation
 import io.github.proify.cloudlyric.toRichLines
 import io.github.proify.lrckit.LrcParser
 import kotlinx.coroutines.currentCoroutineContext
@@ -26,59 +26,66 @@ internal class NetEaseBilingualCatalog(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun search(track: YouTubeMusicTrack): List<LyricsResult> {
-        val hits = requestJson<CatalogSearch>(
-            "/api/search/get/web",
-            mapOf("s" to track.searchQuery, "type" to "1", "limit" to "15"),
-        )?.result?.songs.orEmpty()
-        val candidates = candidates(track, hits).sortedByDescending { it.score }.take(2)
-        val results = mutableListOf<LyricsResult>()
-        for ((song, artist) in candidates) {
-            currentCoroutineContext().ensureActive()
-            val lyric = requestJson<CatalogLyric>(
-                "/api/song/lyric",
-                mapOf("id" to song.id.toString(), "lv" to "-1", "tv" to "-1"),
-            ) ?: continue
-            if (lyric.code != 200 || lyric.nolyric || lyric.pureMusic) continue
-
-            val original = LrcParser.parse(lyric.lrc?.lyric, track.durationMs)
-            if (original.lines.isEmpty()) continue
-            val result = LyricsResult(
-                trackName = song.name,
-                artistName = artist,
-                albumName = song.album?.name,
-                rich = original.lines.toRichLines(transLrc = lyric.tlyric?.lyric, threshold = 120),
-                durationMs = song.duration,
-            )
-            results.add(result)
-            if (result.hasChineseTranslation()) break
+    suspend fun searchCandidates(track: CloudTrack): List<CloudLyricCandidate> {
+        val hits = searchSongs(track.searchQuery)
+        val resolvedArtists = resolveArtists(track, hits)
+        val candidates = hits.map { it.toCandidate(track, resolvedArtists) }
+        if (candidates.any { track.matchScore(it.metadata) != null } || track.searchTitle == track.searchQuery) {
+            return candidates
         }
-        return results
+
+        currentCoroutineContext().ensureActive()
+        val seen = hits.mapTo(mutableSetOf()) { it.id }
+        return candidates + searchSongs(track.searchTitle)
+            .filter { seen.add(it.id) }
+            .map { it.toCandidate(track, resolvedArtists) }
     }
 
-    private suspend fun candidates(track: YouTubeMusicTrack, hits: List<CatalogSong>): List<Candidate> {
-        val matching = hits.mapNotNull { it.match(track, it.artistNames) }
-        if (matching.isNotEmpty()) return matching
+    private fun searchSongs(query: String): List<CatalogSong> = requestJson<CatalogSearch>(
+        "/api/search/get/web",
+        mapOf("s" to query, "type" to "1", "limit" to "15"),
+    )?.result?.songs.orEmpty().filter { it.id > 0 }.distinctBy { it.id }
 
-        val localizedName = track.artist?.takeIf { it.isNotBlank() } ?: return emptyList()
-        val matchingTracks = hits.filter { it.match(track, localizedName) != null }
-        if (matchingTracks.isEmpty()) return emptyList()
+    private fun CatalogSong.toCandidate(track: CloudTrack, resolvedArtists: Set<Long>): CloudLyricCandidate {
+        val metadata = LyricsResult(
+            trackName = name,
+            artistName = track.artist?.takeIf { artists.any { it.id in resolvedArtists } } ?: artistNames,
+            albumName = album?.name,
+            durationMs = duration,
+        )
+        return CloudLyricCandidate(metadata) {
+            downloadLyrics(id, track.durationMs.takeIf { it > 0 } ?: duration ?: 0, metadata)
+        }
+    }
+
+    private fun downloadLyrics(id: Long, playbackDuration: Long, metadata: LyricsResult): LyricsResult? {
+        val lyric = requestJson<CatalogLyric>(
+            "/api/song/lyric",
+            mapOf("id" to id.toString(), "lv" to "-1", "tv" to "-1"),
+        ) ?: return null
+        if (lyric.code != 200 || lyric.nolyric || lyric.pureMusic) return null
+        val original = LrcParser.parse(lyric.lrc?.lyric, playbackDuration)
+        if (original.lines.isEmpty()) return null
+        return metadata.copy(rich = original.lines.toRichLines(transLrc = lyric.tlyric?.lyric, threshold = 120))
+    }
+
+    private suspend fun resolveArtists(track: CloudTrack, hits: List<CatalogSong>): Set<Long> {
+        val localizedName = track.artist?.takeIf { it.isNotBlank() } ?: return emptySet()
+        if (hits.any { track.matchScore(it.name, it.artistNames, it.album?.name, it.duration) != null } ||
+            hits.none { track.matchScore(it.name, localizedName, it.album?.name, it.duration) != null }) {
+            return emptySet()
+        }
 
         // Song results can omit translated artist names. Resolve those names to catalog artist IDs.
         currentCoroutineContext().ensureActive()
-        val artistIds = requestJson<CatalogSearch>(
+        return requestJson<CatalogSearch>(
             "/api/search/get/web",
             mapOf("s" to localizedName, "type" to "100", "limit" to "5"),
         )?.result?.artists.orEmpty()
             .filter { artist -> artist.id > 0 && artist.names.any(track::matchesArtist) }
             .map { it.id }
             .toSet()
-        return matchingTracks.filter { song -> song.artists.any { it.id in artistIds } }
-            .mapNotNull { it.match(track, localizedName) }
     }
-
-    private fun CatalogSong.match(track: YouTubeMusicTrack, artist: String): Candidate? =
-        track.matchScore(name, artist, album?.name, duration)?.let { Candidate(this, artist, it) }
 
     private inline fun <reified T> requestJson(path: String, query: Map<String, String>): T? = try {
         request(path, query)?.let { json.decodeFromString<T>(it) }
@@ -118,8 +125,6 @@ private data class CatalogSongs(
     val songs: List<CatalogSong> = emptyList(),
     val artists: List<CatalogArtist> = emptyList(),
 )
-
-private data class Candidate(val song: CatalogSong, val artist: String, val score: Int)
 
 @Serializable
 private data class CatalogSong(

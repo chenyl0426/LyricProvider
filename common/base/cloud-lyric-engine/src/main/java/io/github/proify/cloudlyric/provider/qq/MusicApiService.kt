@@ -6,117 +6,124 @@
 
 package io.github.proify.cloudlyric.provider.qq
 
+import io.github.proify.qrckit.parser.QrcDownloader
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import java.io.OutputStreamWriter
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 
-object MusicApiService {
+internal object MusicApiService {
+    private const val SEARCH_URL = "https://u6.y.qq.com/cgi-bin/musicu.fcg"
+    private const val LYRIC_URL = "https://u.y.qq.com/cgi-bin/musicu.fcg"
+    private const val SEARCH_MODULE = "music.search.SearchCgiService"
+    private const val SEARCH_METHOD = "DoSearchForQQMusicMobile"
+    private const val SEARCH_KEY = "$SEARCH_MODULE.$SEARCH_METHOD"
+    private const val MOBILE_VERSION = "20080508"
+    private const val TIMEOUT_MS = 6000
 
-    private val jsonConfig = Json {
-        ignoreUnknownKeys = true
-        coerceInputValues = true
+    // The old desktop search may return code 2001 to an anonymous client. Use the Android
+    // request documented by Lyricify Lyrics Helper, including the matching comm and user agent.
+    fun searchSongs(keyword: String, limit: Int): JsonArray? {
+        val request = buildJsonObject {
+            putJsonObject("comm") {
+                put("ct", "11")
+                put("v", MOBILE_VERSION)
+                put("tmeLoginType", "0")
+                put("tmeLoginMethod", "0")
+            }
+            putJsonObject(SEARCH_KEY) {
+                put("module", SEARCH_MODULE)
+                put("method", SEARCH_METHOD)
+                putJsonObject("param") {
+                    put("query", keyword)
+                    put("search_type", 0)
+                    put("num_per_page", limit)
+                    put("page_num", 1)
+                    put("highlight", 0)
+                    put("grp", 0)
+                }
+            }
+        }
+        val data = post(
+            SEARCH_URL, request, SEARCH_KEY, "application/x-www-form-urlencoded",
+            "QQMusic $MOBILE_VERSION(android)",
+        ) ?: return null
+        val body = data["body"] as? JsonObject ?: return null
+        return body["item_song"] as? JsonArray ?: JsonArray(emptyList())
     }
 
-    private const val API_URL = "https://u.y.qq.com/cgi-bin/musicu.fcg"
-
-    /**
-     * 使用关键词搜索歌曲
-     *
-     * @param keyword 关键词（字符串）
-     * @param searchType 搜索结果类型：0 歌曲，2 专辑，3 歌单，4 MV，7 歌词，8 用户
-     * @param resultNum 每页结果数量
-     * @param pageNum 页面序号
-     * @param origin 是否返回原始完整数据
-     * @return 解析后的 [JsonElement]，异常或无数据时返回 null
-     */
-    fun searchWithKeyword(
-        keyword: String,
-        searchType: Int = 0,
-        resultNum: Int = 10,
-        pageNum: Int = 1,
-        origin: Boolean = false
-    ): JsonElement? {
-
-        // 1. 构建请求 JSON
-        val requestBody = buildJsonObject {
+    // This endpoint returns line-synced lyrics when the QRC download has no usable text.
+    fun downloadLrc(songMid: String): JsonObject? {
+        val request = buildJsonObject {
             putJsonObject("comm") {
-                put("ct", "19")
-                put("cv", "1859")
+                put("ct", 19)
+                put("cv", 1845)
                 put("uin", "0")
+                put("format", "json")
+                put("inCharset", "utf-8")
+                put("outCharset", "utf-8")
             }
             putJsonObject("req") {
-                put("method", "DoSearchForQQMusicDesktop")
-                put("module", "music.search.SearchCgiService")
+                put("module", "music.musichallSong.PlayLyricInfo")
+                put("method", "GetPlayLyricInfo")
                 putJsonObject("param") {
-                    put("grp", 1)
-                    put("num_per_page", resultNum)
-                    put("page_num", pageNum)
-                    put("query", keyword)
-                    put("search_type", searchType)
+                    put("songmid", songMid)
+                    put("songtype", 0)
+                    put("format", "json")
+                    put("nobase64", 1)
+                    put("trans", 1)
+                    put("trans_t", 0)
                 }
             }
-        }.toString()
+        }
+        return post(LYRIC_URL, request, "req", "application/json", QrcDownloader.DEFAULT_USER_AGENT)
+    }
 
-        var connection: HttpURLConnection? = null
+    private fun post(
+        url: String,
+        request: JsonObject,
+        responseKey: String,
+        contentType: String,
+        userAgent: String,
+    ): JsonObject? {
+        val connection = try {
+            URI.create(url).toURL().openConnection() as HttpURLConnection
+        } catch (_: IOException) {
+            return null
+        }
         return try {
-            // 2. 初始化连接
-            val url = URI.create(API_URL).toURL()
-            connection = url.openConnection() as HttpURLConnection
-
-            with(connection) {
+            connection.apply {
                 requestMethod = "POST"
-                connectTimeout = 10000
-                readTimeout = 10000
-                doOutput = true // 允许发送请求体
-
-                // 设置请求头
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("Accept", "application/json, text/plain, */*")
-                setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/115.0"
-                )
+                connectTimeout = TIMEOUT_MS
+                readTimeout = TIMEOUT_MS
+                doOutput = true
+                setRequestProperty("Content-Type", contentType)
+                setRequestProperty("Accept", "*/*")
+                setRequestProperty("User-Agent", userAgent)
+                setRequestProperty("Referer", "https://y.qq.com/")
             }
+            connection.outputStream.use { it.write(request.toString().toByteArray(Charsets.UTF_8)) }
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
 
-            // 3. 写入请求体
-            OutputStreamWriter(connection.outputStream, "UTF-8").use {
-                it.write(requestBody)
-            }
-
-            // 4. 读取响应
-            if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                val responseText = connection.inputStream.bufferedReader().use { it.readText() }
-                val fullJson = jsonConfig.parseToJsonElement(responseText).jsonObject
-
-                if (origin) return fullJson
-
-                // 5. 提取核心数据
-                val body = fullJson["req"]?.jsonObject
-                    ?.get("data")?.jsonObject
-                    ?.get("body")?.jsonObject ?: return null
-
-                when (searchType) {
-                    0, 7 -> body["song"]
-                    2 -> body["album"]
-                    3 -> body["songlist"]
-                    4 -> body["mv"]
-                    8 -> body["user"]
-                    else -> body
-                }
-            } else {
-                null
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
+            val response = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val root = Json.parseToJsonElement(response) as? JsonObject ?: return null
+            val module = root[responseKey] as? JsonObject ?: return null
+            if ((module["code"] as? JsonPrimitive)?.intOrNull != 0) return null
+            module["data"] as? JsonObject
+        } catch (_: IOException) {
+            null
+        } catch (_: SerializationException) {
             null
         } finally {
-            connection?.disconnect()
+            connection.disconnect()
         }
     }
 }

@@ -17,8 +17,10 @@ import com.highcapable.yukihookapi.extension.kavaref.hook
 import com.highcapable.yukihookapi.extension.kavaref.toClass
 import com.highcapable.yukihookapi.hook.entity.YukiBaseHooker
 import com.highcapable.yukihookapi.hook.log.YLog
+import io.github.proify.cloudlyric.CloudLyricSource
 import io.github.proify.cloudlyric.LyricsResult
 import io.github.proify.lyricon.cloudprovider.BuildConfig
+import io.github.proify.lyricon.cloudprovider.settings.SourceSettings
 import io.github.proify.lyricon.lyric.model.Song
 import io.github.proify.lyricon.provider.LyriconFactory
 import io.github.proify.lyricon.provider.LyriconProvider
@@ -44,6 +46,8 @@ object CloudProvider : YukiBaseHooker() {
     private var currentSong: Song? = null
     private var playbackState: PlaybackState? = null
     private var download: Job? = null
+    private var enabledSources = CloudLyricSource.entries.toSet()
+    private var lyricRequestId = 0L
 
     override fun onHook() {
         val isYouTubeMusic = packageName == Constants.YOUTUBE_MUSIC_PACKAGE_NAME
@@ -52,6 +56,10 @@ object CloudProvider : YukiBaseHooker() {
         registerAppLifecycle(false) {
             onCreate {
                 initProvider()
+                SourceSettings.observeHostChanges {
+                    mainHandler.post { refreshSources() }
+                }
+                refreshSources()
             }
         }
         hookMediaSession(isYouTubeMusic)
@@ -98,7 +106,7 @@ object CloudProvider : YukiBaseHooker() {
                     mainHandler.post {
                         val track = metadata?.toTrack()
                         if (isYouTubeMusic) onYouTubeMusicMetadata(session, track)
-                        else if (metadata != null) onTrackChanged(track, isYouTubeMusic = false)
+                        else if (metadata != null) onTrackChanged(track)
                     }
                 }
             }
@@ -109,7 +117,7 @@ object CloudProvider : YukiBaseHooker() {
         if (track == null) {
             if (session !== activeSession) return
             activeSession = null
-            onTrackChanged(null, isYouTubeMusic = true)
+            onTrackChanged(null)
             publishPlaybackState(null)
             return
         }
@@ -117,7 +125,7 @@ object CloudProvider : YukiBaseHooker() {
         val sessionChanged = session !== activeSession
         if (sessionChanged && activeSession?.isActive == true && !session.isActive) return
         activeSession = session
-        onTrackChanged(track, isYouTubeMusic = true)
+        onTrackChanged(track)
         if (sessionChanged) {
             val state = try {
                 session.controller.playbackState
@@ -129,22 +137,39 @@ object CloudProvider : YukiBaseHooker() {
         }
     }
 
-    private fun onTrackChanged(track: Track?, isYouTubeMusic: Boolean) {
-        if (currentTrack == track) return
+    private fun refreshSources() {
+        val sources = SourceSettings.readHost() ?: return
+        if (enabledSources == sources) return
+        enabledSources = sources
+        updateLyrics(currentTrack)
+    }
 
-        download?.cancel()
+    private fun onTrackChanged(track: Track?) {
+        if (currentTrack == track) {
+            if (track != null) refreshSources()
+            return
+        }
+        SourceSettings.readHost()?.let { enabledSources = it }
         currentTrack = track
+        updateLyrics(track)
+    }
+
+    private fun updateLyrics(track: Track?) {
+        download?.cancel()
+        download = null
+        val requestId = ++lyricRequestId
         publish(track?.toSong())
-        if (track == null) return
+        val sources = enabledSources
+        if (track == null || sources.isEmpty()) return
+        val isYouTubeMusic = packageName == Constants.YOUTUBE_MUSIC_PACKAGE_NAME
 
         download = downloadScope.launch {
             try {
                 val result = DownloadManager.search(
-                    isYouTubeMusic, track.title, track.artist, track.album, track.durationMs
+                    isYouTubeMusic, track.title, track.artist, track.album, track.durationMs, sources
                 ) ?: return@launch
                 mainHandler.post {
-                    // Identity distinguishes an earlier play of the same track after switching away.
-                    if (currentTrack === track) publish(track.toSong(result))
+                    if (lyricRequestId == requestId) publish(track.toSong(result))
                 }
             } catch (e: CancellationException) {
                 throw e

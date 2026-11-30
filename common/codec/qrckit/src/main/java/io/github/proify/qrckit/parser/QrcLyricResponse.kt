@@ -22,21 +22,18 @@ data class QrcLyricResponse(
     val rawXml: String
 ) {
 
-    /** 解密后的主歌词、翻译与罗马音文本。 */
+    /** 主歌词、翻译与罗马音可分别使用十六进制密文或明文 LRC。 */
     val parsedLyric: ParsedLyric by lazy {
-        val lyrics = extractCData(rawXml, "content")
-        val trans = extractCData(rawXml, "contentts")
-        val roma = extractCData(rawXml, "contentroma")
-
-        val decryptedLyrics = QrcDecrypter.decrypt(lyrics)
-        val decryptedTrans = QrcDecrypter.decrypt(trans)
-        val decryptedRoma = QrcDecrypter.decrypt(roma)
-
         ParsedLyric(
-            decryptedLyrics,
-            decryptedTrans,
-            decryptedRoma
+            readLyrics("content"),
+            readLyrics("contentts"),
+            readLyrics("contentroma")
         )
+    }
+
+    private fun readLyrics(tagName: String): String? {
+        val payload = extractCData(rawXml, tagName) ?: return null
+        return if (payload.startsWith('[')) payload else QrcDecrypter.decrypt(payload)
     }
 
     /**
@@ -47,7 +44,7 @@ data class QrcLyricResponse(
      */
     private fun extractCData(xml: String, tagName: String): String? {
         try {
-            val pattern = "<$tagName[^>]*>.*?<!\\[CDATA\\[(.*?)]]>"
+            val pattern = "<$tagName(?:\\s[^>]*)?>\\s*<!\\[CDATA\\[(.*?)]]>"
             val regex = Pattern.compile(pattern, Pattern.DOTALL)
             val matcher = regex.matcher(xml)
 

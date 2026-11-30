@@ -9,7 +9,13 @@ package io.github.proify.lyricon.cloudprovider.xposed
 
 import com.highcapable.yukihookapi.YukiHook
 import com.highcapable.yukihookapi.annotation.xposed.YukiHookLibXposedEntry
+import com.highcapable.yukihookapi.hook.log.YLog
 import com.highcapable.yukihookapi.hook.xposed.YukiHookXposedModule
+import com.highcapable.yukihookapi.hook.xposed.bridge.event.registerFrameworkEvents
+import com.highcapable.yukihookapi.hook.xposed.bridge.event.v101.onModuleLoaded
+import io.github.libxposed.api.XposedInterface
+import io.github.libxposed.api.error.XposedFrameworkError
+import io.github.proify.lyricon.cloudprovider.settings.SourceSettings
 
 @YukiHookLibXposedEntry(
     targetApiVersion = 101,
@@ -29,6 +35,20 @@ open class HookEntry : YukiHookXposedModule {
         YukiHook.configure {
             logging {
                 tag = "CloudProvider "
+            }
+        }
+        registerFrameworkEvents {
+            onModuleLoaded { param ->
+                if (param.isSystemServer) return@onModuleLoaded
+                SourceSettings.bindHostPreferences {
+                    try {
+                        if (frameworkProperties and XposedInterface.PROP_CAP_REMOTE == 0L) null
+                        else getRemotePreferences(SourceSettings.GROUP)
+                    } catch (e: XposedFrameworkError) {
+                        YLog.debug(tag = "CloudProvider", msg = "Could not read cloud source settings")
+                        null
+                    }
+                }
             }
         }
     }

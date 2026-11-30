@@ -7,30 +7,19 @@
 
 package io.github.proify.lyricon.cloudprovider.xposed
 
-import io.github.proify.cloudlyric.CloudLyrics
+import io.github.proify.cloudlyric.CloudLyricMatcher
+import io.github.proify.cloudlyric.CloudLyricSource
 import io.github.proify.cloudlyric.LyricsResult
-import io.github.proify.cloudlyric.YouTubeMusicLyrics
-import io.github.proify.cloudlyric.provider.qq.QQMusicProvider
 
 object DownloadManager {
-    private val cloudLyrics = CloudLyrics(listOf(QQMusicProvider()))
-    private val youTubeMusicLyrics = YouTubeMusicLyrics()
+    private val matcher = CloudLyricMatcher()
 
     suspend fun search(
         isYouTubeMusic: Boolean,
         title: String,
         artist: String?,
         album: String?,
-        durationMs: Long
-    ): LyricsResult? {
-        if (isYouTubeMusic) return youTubeMusicLyrics.search(title, artist, album, durationMs)
-
-        return cloudLyrics.search {
-            trackName = title
-            artistName = artist
-            albumName = album
-            perProviderLimit = 5
-            maxTotalResults = 1
-        }.firstOrNull()?.lyrics
-    }
+        durationMs: Long,
+        enabledSources: Set<CloudLyricSource>,
+    ): LyricsResult? = matcher.search(title, artist, album, durationMs, enabledSources, isYouTubeMusic)
 }
