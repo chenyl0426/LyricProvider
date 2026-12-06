@@ -7,7 +7,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application
-
+        android:name="com.highcapable.yukihookapi.hook.xposed.application.ModuleApplication"
         android:allowBackup="true"
         android:description="@string/xposed_description"
         android:icon="@mipmap/ic_launcher"
@@ -15,6 +15,19 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.LyricProvider">
+
+        <activity
+            android:name=".settings.SourceSettingsActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
+            </intent-filter>
+        </activity>
 
         <meta-data
             android:name="lyricon_module"

@@ -54,6 +54,35 @@ class QrcLyricResponseTest {
     }
 
     @Test
+    fun alignsPlainLrcTranslationWithEncryptedQrc() {
+        val lyrics = checkNotNull(QrcEncrypter.encrypt("[1000,1000]Hel(0,500)lo(500,500)"))
+        val translation = "[00:01.00]你好"
+        val xml = """
+            <root>
+              <content><![CDATA[$lyrics]]></content>
+              <contentts><![CDATA[$translation]]></contentts>
+            </root>
+        """.trimIndent()
+
+        val line = QrcLyricResponse("1", xml).parsedLyric.richLyricLines.single()
+
+        assertEquals("Hello", line.text)
+        assertEquals("你好", line.translation)
+        assertEquals(2, line.words?.size)
+    }
+
+    @Test
+    fun doesNotUseTranslationAsTheMainLyrics() {
+        val xml = "<root><content/><contentts><![CDATA[[00:01.00]你好]]></contentts></root>"
+
+        val parsed = QrcLyricResponse("1", xml).parsedLyric
+
+        assertNull(parsed.lyricsRaw)
+        assertEquals("[00:01.00]你好", parsed.translationRaw)
+        assertTrue(parsed.richLyricLines.isEmpty())
+    }
+
+    @Test
     fun missingCdataReturnsNulls() {
         val parsed = QrcLyricResponse("1", "<root/>").parsedLyric
 

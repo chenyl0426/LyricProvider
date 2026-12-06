@@ -1,12 +1,20 @@
 <!--
   ~ Copyright 2026 Proify, Tomakino
+  ~ Modified in the chenyl0426/LyricProvider fork for YouTube Music bilingual lyrics.
   ~ Licensed under the Apache License, Version 2.0
   ~ http://www.apache.org/licenses/LICENSE-2.0
   -->
 
 <resources>
-    <string name="app_name">云歌词支持</string>
+    <string name="app_name">云歌词支持 · 双语版</string>
 
-    <string name="xposed_description">为词幕提供云歌词，勾选对应作用域即可。可能不完美。建议关掉其他对应提供者，可能冲突。</string>
-    <string name="lyricon_module_description">提供云歌词。可能不完美。建议关掉其他对应提供者，可能冲突。</string>
+    <string name="xposed_description">为词幕提供同步原文和中文译文。请在 LSPosed 中勾选 YouTube Music。</string>
+    <string name="lyricon_module_description">为 LSPosed 作用域内的播放器搜索同步歌词，并为 YouTube Music 提供可用的中文译文。打开「云歌词支持 · 双语版」可设置歌词来源。</string>
+    <string name="source_settings_title">云歌词来源</string>
+    <string name="source_settings_description">按列表顺序查询已开启的来源。全部关闭时停用云歌词搜索。</string>
+    <string name="source_netease">网易云音乐</string>
+    <string name="source_qq_music">QQ 音乐</string>
+    <string name="source_lrclib">LRCLIB</string>
+    <string name="source_settings_unavailable">请启用此 LSPosed 模块，连接后即可更改歌词来源。</string>
+    <string name="source_settings_save_failed">未能保存歌词来源，请重试。</string>
 </resources>

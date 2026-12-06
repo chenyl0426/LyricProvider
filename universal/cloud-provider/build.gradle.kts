@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Proify, Tomakino
+ * Modified in the chenyl0426/LyricProvider fork for YouTube Music bilingual lyrics.
  * Licensed under the Apache License, Version 2.0
  * http://www.apache.org/licenses/LICENSE-2.0
  */
@@ -13,13 +14,13 @@ android {
     namespace = "io.github.proify.lyricon.cloudprovider"
 
     defaultConfig {
-        applicationId = "io.github.proify.lyricon.cloudprovider"
-        versionCode = 2
-        versionName = "1.0.1"
+        applicationId = "io.github.proify.lyricon.cloudprovider.youtubemusic"
+        versionCode = 3
+        versionName = "1.1.0"
     }
 }
 
 dependencies {
-    implementation(project(":common:base:extensions-android"))
     implementation(project(":common:base:cloud-lyric-engine"))
+    implementation(libs.kotlinx.coroutines.core)
 }
