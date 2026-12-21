@@ -11,6 +11,7 @@ import io.github.proify.cloudlyric.CloudLyricSource.NETEASE
 import io.github.proify.cloudlyric.CloudLyricSource.QQ_MUSIC
 import io.github.proify.cloudlyric.provider.netease.NetEaseBilingualCatalog
 import io.github.proify.lyricon.lyric.model.RichLyricLine
+import io.github.proify.qrckit.parser.QrcLyricResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
@@ -120,6 +121,27 @@ class CloudLyricMatcherTest {
         calls.clear()
         assertNull(engine.search("Ocean Road", "Artist One", "First Album", 212_000, emptySet(), false))
         assertEquals(emptyList(), calls)
+    }
+
+    @Test
+    fun keepsQqWordTimingAndOffsetTranslationAfterNetEaseMiss() = runBlocking {
+        val response = QrcLyricResponse("123", """
+            <lyric>
+              <content><![CDATA[[4000,2000]Quiet (4000,800)sea(4800,1200)]]></content>
+              <contentts><![CDATA[[00:04.080]平静的海]]></contentts>
+            </lyric>
+        """.trimIndent())
+        val engine = CloudLyricMatcher(mapOf(
+            NETEASE to { emptyList() },
+            QQ_MUSIC to { listOf(song().copy(rich = response.parsedLyric.richLyricLines).candidate()) },
+            LRCLIB to { throw AssertionError("QQ Music matched") },
+        ))
+
+        val result = assertNotNull(engine.search("Ocean Road", "Artist One", null, 212_000, allSources, true))
+        val line = result.rich.single()
+        assertEquals("Quiet sea", line.text)
+        assertEquals("平静的海", line.translation)
+        assertEquals(listOf(4_000L, 4_800L), line.words.orEmpty().map { it.begin })
     }
 
     @Test

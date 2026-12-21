@@ -32,6 +32,8 @@ object QrcDownloader {
     private val SONG_ID_PATTERN = Regex("\"songid\"\\s*:\\s*(\\d+)")
 
     private val jsonParser = Json {
+        // Musicu 的翻译、罗马音和逐字歌词请求开关都使用参数默认值。
+        encodeDefaults = true
         ignoreUnknownKeys = true
         coerceInputValues = true
     }
@@ -144,8 +146,7 @@ object QrcDownloader {
         }
     }
 
-    private fun downloadFromMusicu(musicId: String, userAgent: String): QrcLyricResponse? {
-        val songId = musicId.trim().toLongOrNull() ?: return null
+    internal fun buildMusicuRequest(songId: Long): String {
         val payload = MusicuLyricRequest(
             comm = MusicuComm(ct = "19", cv = "1859", uin = "0"),
             req = MusicuModuleCall(
@@ -154,7 +155,12 @@ object QrcDownloader {
                 param = MusicuPlayLyricParam(songID = songId)
             )
         )
-        val body = jsonParser.encodeToString(payload)
+        return jsonParser.encodeToString(payload)
+    }
+
+    private fun downloadFromMusicu(musicId: String, userAgent: String): QrcLyricResponse? {
+        val songId = musicId.trim().toLongOrNull() ?: return null
+        val body = buildMusicuRequest(songId)
         val url = URI.create(MUSICU_URL).toURL()
         val conn = url.openConnection() as HttpURLConnection
 
